@@ -130,6 +130,7 @@ class _PatternCompiler(Transformer[Token, str]):
     def literal(self, children: list[Token]) -> str:
         word = str(children[0])
         self.literals[word] = False
+        self.spellings.setdefault(word, set()).add(word)
         return _literal_rule(word)
 
     def placeholder(self, children: list[Token]) -> str:
