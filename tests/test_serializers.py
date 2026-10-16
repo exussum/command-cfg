@@ -186,6 +186,15 @@ def test_parse_rejects_grammar_names_that_normalize_identically(grammar):
         load("", grammar, serializers={"pick": array(dict)})
 
 
+@pytest.mark.parametrize("grammar", ["pick set [--set=<v>]", "pick set <n> [--set=<n>]"])
+def test_parse_rejects_a_literal_that_normalizes_onto_an_option(grammar):
+    with pytest.raises(
+        ValueError,
+        match=re.escape("pick grammar: ['--set', 'set'] normalize to the same key 'set' — rename the option or the positional"),
+    ):
+        load("", grammar, serializers={"pick": array(dict)})
+
+
 @pytest.mark.parametrize("grammar", ["pick [--set=<set>]", "pick <n> [--set=<v>]"])
 def test_parse_allows_option_argument_placeholder(grammar):
     load("", grammar, serializers={"pick": array(dict)})
