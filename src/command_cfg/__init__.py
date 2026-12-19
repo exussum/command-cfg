@@ -54,11 +54,18 @@ own literal as the default: `setting jobs_db ${JOBS_DB:-sqlite:///var/jobs.sqlit
 Expansion runs per token after quoting, so `'${MOTTO:-hello world}'` stays one
 token. Without `variables` (the default), `${...}` is ordinary text.
 
+Pass `define="let"` (any word) to let a file name its own values: `let NAME value`
+binds `${NAME}` for the lines below it, in that file only — each `load` starts
+empty and never writes to `variables`. The value expands first, so a `let` can
+build on an earlier one or on `variables`; a `let` line produces no command. A name
+is a plain identifier, defined once, and not already in `variables`. With `define`
+set, `${...}` always expands, even without `variables`.
+
 `Parser(grammar, serializers)` validates the grammar and every kind's `types`
 once; `.load(text)` reuses that setup across repeated parses — useful when many
-texts share one grammar. `load(text, grammar, serializers, variables=None)` is a
+texts share one grammar. `load(text, grammar, serializers, variables=None, define=None)` is a
 one-line convenience for a single parse, equivalent to `Parser(grammar,
-serializers, variables).load(text)`.
+serializers, variables, define).load(text)`.
 
 from collections import namedtuple
 
@@ -116,7 +123,7 @@ assert objects == {
 
 import re
 import shlex
-from collections import defaultdict
+from collections import ChainMap, defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -128,6 +135,7 @@ from command_cfg.models import array, each, group, raw, scalar
 from command_cfg.parser import coerce, continues, expand_variables, grammar_fields, grammars_by_command, parse_tokens
 
 _COMMENT = re.compile(r"\s*#")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 Lines = list[tuple[int, dict[str, Any]]]
 
@@ -145,27 +153,20 @@ def exc_handler(number: int, end: int | None = None) -> Iterator[None]:
         raise ConfigError(template.format(number=number, end=end, error=exc)) from None
 
 
-def collapse(text: str, variables: Mapping[str, str] | None = None) -> list[tuple[int, int, list[str]]]:
+def collapse(text: str, variables: Mapping[str, str] | None = None, define: str | None = None) -> list[tuple[int, int, list[str]]]:
+    local: dict[str, str] = {}
+    outer = dict(variables or {})
+    scope: Mapping[str, str] | None = variables if define is None else ChainMap(local, outer)
     out: list[tuple[int, int, list[str]]] = []
-    start = end = 0
-    pending: list[str] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        if _COMMENT.match(line):
-            continue
-        if not line.strip():
-            if pending:
-                out.append(_tokenize(start, end, pending, variables))
-            pending = []
-        elif pending and continues(line):
-            pending.append(line)
-            end = number
-        else:
-            if pending:
-                out.append(_tokenize(start, end, pending, variables))
-            start = end = number
-            pending = [line]
-    if pending:
-        out.append(_tokenize(start, end, pending, variables))
+    for start, end, lines in _blocks(text):
+        with exc_handler(start, end):
+            tokens = shlex.split("\n".join(lines))
+            if define is not None and tokens[:1] == [define]:
+                _define(tokens, local, outer, ChainMap(local, outer))
+                continue
+            if scope is not None:
+                tokens = [expand_variables(token, scope) for token in tokens]
+        out.append((start, end, tokens))
     return out
 
 
@@ -175,17 +176,19 @@ class Parser:
         grammar: str,
         serializers: Mapping[str, scalar | group | array | raw | each],
         variables: Mapping[str, str] | None = None,
+        define: str | None = None,
     ) -> None:
         self.serializers = serializers
         self.grammars: dict[str, CommandGrammar] = grammars_by_command(grammar)
         self.fields = _fields(self.grammars, serializers)
         self.variables = variables
+        self.define = define
 
     def load(self, text: str) -> dict[str, Any]:
         parsed_lines: defaultdict[str, Lines] = defaultdict(list)
 
         previous: list[str] = []
-        for start, end, tokens in collapse(text, self.variables):
+        for start, end, tokens in collapse(text, self.variables, self.define):
             with exc_handler(start, end):
                 if parsed := parse_tokens(tokens, self.grammars, previous):
                     if parsed.command not in self.serializers:
@@ -216,8 +219,9 @@ def load(
     grammar: str,
     serializers: Mapping[str, scalar | group | array | raw | each],
     variables: Mapping[str, str] | None = None,
+    define: str | None = None,
 ) -> dict[str, Any]:
-    return Parser(grammar, serializers, variables).load(text)
+    return Parser(grammar, serializers, variables, define).load(text)
 
 
 def _fields(grammars: Mapping[str, CommandGrammar], serializers: Mapping[str, scalar | group | array | raw | each]) -> dict[str, list[str]]:
@@ -294,9 +298,36 @@ def _process_each(kind: each, command: str, lines: Lines, objects: dict[str, Any
             kind.handler(objects, row)
 
 
-def _tokenize(start: int, end: int, lines: list[str], variables: Mapping[str, str] | None) -> tuple[int, int, list[str]]:
-    with exc_handler(start, end):
-        tokens = shlex.split("\n".join(lines))
-        if variables is not None:
-            tokens = [expand_variables(token, variables) for token in tokens]
-    return start, end, tokens
+def _blocks(text: str) -> Iterator[tuple[int, int, list[str]]]:
+    start = end = 0
+    pending: list[str] = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if _COMMENT.match(line):
+            continue
+        if not line.strip():
+            if pending:
+                yield start, end, pending
+            pending = []
+        elif pending and continues(line):
+            pending.append(line)
+            end = number
+        else:
+            if pending:
+                yield start, end, pending
+            start = end = number
+            pending = [line]
+    if pending:
+        yield start, end, pending
+
+
+def _define(tokens: list[str], local: dict[str, str], outer: Mapping[str, str], scope: Mapping[str, str]) -> None:
+    if len(tokens) != 3:
+        raise ValueError(en.DEFINE_ARITY.format(define=tokens[0], tokens=tokens[1:]))
+    define, name, value = tokens
+    if not _NAME.fullmatch(name):
+        raise ValueError(en.DEFINE_NAME.format(define=define, name=name))
+    if name in local:
+        raise ValueError(en.DEFINE_REDEFINED.format(name=name))
+    if name in outer:
+        raise ValueError(en.DEFINE_SHADOWS.format(name=name))
+    local[name] = expand_variables(value, scope)

@@ -1,0 +1,2 @@
+let WHO '${P}-x'
+seed ${WHO} 1

@@ -23,6 +23,10 @@ KEY_COLLISION = "{command} grammar: {tokens} normalize to the same key {key!r} �
 
 NO_SERIALIZER = "no serializer for {command!r} — add a {command!r} entry to serializers or delete the line"
 UNSET_VARIABLE = "${{{name}}} has no value — add {name!r} to variables or write a default: ${{{name}:-default}}"
+DEFINE_ARITY = "{define} takes a name and one value, got {tokens!r} — quote a value with spaces: {define} NAME 'a b'"
+DEFINE_NAME = "{define} name {name!r} is not a variable name — use letters, digits and _, not starting with a digit"
+DEFINE_REDEFINED = "{name!r} is already defined above — rename one or delete this line"
+DEFINE_SHADOWS = "{name!r} is already in variables — rename it so ${{{name}}} means one thing"
 DITTO_NOTHING_ABOVE = "'.' repeats the token in this position from the previous line, which has none — type the token out"
 UNKNOWN_COMMAND = "unknown command {command!r} — no grammar line starts with it; grammar has {commands}"
 NO_MATCH = "{command} {tokens!r} does not match — {detail}"

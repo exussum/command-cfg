@@ -24,7 +24,7 @@ DJOKOVIC = {"define": False, "append": True, "id": "WIMBLEDON_FINAL", "name": No
 FIXTURE = Path(__file__).parent / "fixture"
 
 
-def _parse(name, variables=None):
+def _parse(name, variables=None, define=None):
     def record(rows, objects):
         for values in rows:
             rank = getattr(values, "rank", None)
@@ -32,7 +32,9 @@ def _parse(name, variables=None):
                 raise ValueError(f"not a number: {rank!r}")
         return [vars(values) for values in rows]
 
-    objects = load((FIXTURE / f"{name}.ccfg").read_text(), GRAMMAR, {"seed": raw(record), "match": raw(record)}, variables=variables)
+    objects = load(
+        (FIXTURE / f"{name}.ccfg").read_text(), GRAMMAR, {"seed": raw(record), "match": raw(record)}, variables=variables, define=define
+    )
     return objects["seed"] + objects["match"]
 
 
@@ -70,6 +72,46 @@ def test_interpolate_unset():
     message = "line 1: ${WHO} has no value — add 'WHO' to variables or write a default: ${WHO:-default}"
     with pytest.raises(ConfigError, match="^" + re.escape(message) + "$"):
         _parse("interpolate_unset", {})
+
+
+def test_let_defines_names():
+    assert [row["player"] for row in _parse("let", {}, "let")] == ["Alcaraz", "Alcaraz wins"]
+
+
+def test_let_reads_variables():
+    assert [row["player"] for row in _parse("let_variables", {"P": "A"}, "let")] == ["A-x"]
+
+
+def test_let_leaves_variables_alone():
+    variables = {"P": "A"}
+    _parse("let_variables", variables, "let")
+    assert variables == {"P": "A"}
+
+
+def test_let_scoped_per_load():
+    parser = command_cfg.Parser(GRAMMAR, {"seed": raw(lambda rows, objects: [])}, {}, define="let")
+    parser.load("let CHAMP Alcaraz\nseed ${CHAMP} 1\n")
+    with pytest.raises(ConfigError, match=re.escape("${CHAMP} has no value")):
+        parser.load("seed ${CHAMP} 1\n")
+
+
+def test_let_off_without_define():
+    with pytest.raises(ConfigError, match=re.escape("unknown command 'let'")):
+        _parse("let")
+
+
+@pytest.mark.parametrize(
+    "text,message",
+    [
+        ("let A\n", "line 1: let takes a name and one value, got ['A'] — quote a value with spaces: let NAME 'a b'"),
+        ("let $A x\n", "line 1: let name '$A' is not a variable name — use letters, digits and _, not starting with a digit"),
+        ("let A x\nlet A y\n", "line 2: 'A' is already defined above — rename one or delete this line"),
+        ("let P x\n", "line 1: 'P' is already in variables — rename it so ${P} means one thing"),
+    ],
+)
+def test_let_errors(text, message):
+    with pytest.raises(ConfigError, match="^" + re.escape(message) + "$"):
+        load(text, GRAMMAR, {"seed": raw(lambda rows, objects: [])}, {"P": "v"}, define="let")
 
 
 @pytest.mark.parametrize(

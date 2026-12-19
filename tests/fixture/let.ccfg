@@ -1,0 +1,4 @@
+let CHAMP Alcaraz
+let FINAL '${CHAMP} wins'
+seed ${CHAMP} 1
+seed "${FINAL}" 2
