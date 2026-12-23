@@ -144,6 +144,12 @@ they reach its factory (e.g. turning `<start>` into a `datetime.time`); `raw`
 and `each` also get `objects` directly, so their own code can do lookups
 against earlier commands' objects, as `known` does above.
 
+Pass `ctx` to start `objects` with values from outside the file, such as a
+registry that casters resolve names against: `load(text, grammar, serializers,
+ctx={"device": registry})` puts `registry` under `"device"` before any
+serializer runs, and it stays in the result. A name in `ctx` may not also be a
+serializer, and every serializer needs a grammar line.
+
 ## Development
 
 ```sh

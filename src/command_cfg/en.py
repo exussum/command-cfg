@@ -18,7 +18,11 @@ GROUP_FIELDS = (
     "'{command} <name> <field>...'"
 )
 ARRAY_FIELDS = "array command {command!r} takes at least 1 field, grammar has none — add '<field>'s to its grammar line"
-NOT_IN_GRAMMAR = "commands not in grammar: {commands} — add a grammar line starting with each or remove them from serializers"
+NOT_IN_GRAMMAR = (
+    "commands not in grammar: {commands} — add a grammar line starting with each, pass a value from outside the file in ctx, "
+    "or remove them from serializers"
+)
+CTX_OVERLAP = "ctx and serializers both name {commands} — a ctx value is never parsed, so drop it from one"
 KEY_COLLISION = "{command} grammar: {tokens} normalize to the same key {key!r} — rename the option or the positional"
 
 NO_SERIALIZER = "no serializer for {command!r} — add a {command!r} entry to serializers or delete the line"

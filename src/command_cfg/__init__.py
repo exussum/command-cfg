@@ -61,11 +61,17 @@ build on an earlier one or on `variables`; a `let` line produces no command. A n
 is a plain identifier, defined once, and not already in `variables`. With `define`
 set, `${...}` always expands, even without `variables`.
 
+Pass `ctx` to start the objects with values from outside the file, such as a
+registry that casters resolve names against: `ctx={"device": registry}` puts
+`registry` under `"device"` before any serializer runs, and it stays in the
+result. A name in `ctx` may not also be a serializer, and every serializer needs a
+grammar line.
+
 `Parser(grammar, serializers)` validates the grammar and every kind's `types`
 once; `.load(text)` reuses that setup across repeated parses — useful when many
-texts share one grammar. `load(text, grammar, serializers, variables=None, define=None)` is a
-one-line convenience for a single parse, equivalent to `Parser(grammar,
-serializers, variables, define).load(text)`.
+texts share one grammar. `load(text, grammar, serializers, variables=None, define=None, ctx=None)`
+is a one-line convenience for a single parse, equivalent to `Parser(grammar,
+serializers, variables, define, ctx).load(text)`.
 
 from collections import namedtuple
 
@@ -177,12 +183,16 @@ class Parser:
         serializers: Mapping[str, scalar | group | array | raw | each],
         variables: Mapping[str, str] | None = None,
         define: str | None = None,
+        ctx: Mapping[str, Any] | None = None,
     ) -> None:
         self.serializers = serializers
         self.grammars: dict[str, CommandGrammar] = grammars_by_command(grammar)
         self.fields = _fields(self.grammars, serializers)
         self.variables = variables
         self.define = define
+        self.ctx = dict(ctx or {})
+        if overlap := sorted(self.ctx.keys() & serializers.keys()):
+            raise ValueError(en.CTX_OVERLAP.format(commands=overlap))
 
     def load(self, text: str) -> dict[str, Any]:
         parsed_lines: defaultdict[str, Lines] = defaultdict(list)
@@ -196,7 +206,7 @@ class Parser:
                     parsed_lines[parsed.command].append((start, parsed.values))
                     previous = parsed.tokens
 
-        objects: dict[str, Any] = {}
+        objects: dict[str, Any] = dict(self.ctx)
         for command, kind in self.serializers.items():
             lines = parsed_lines.get(command, [])
             match kind:
@@ -220,18 +230,18 @@ def load(
     serializers: Mapping[str, scalar | group | array | raw | each],
     variables: Mapping[str, str] | None = None,
     define: str | None = None,
+    ctx: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    return Parser(grammar, serializers, variables, define).load(text)
+    return Parser(grammar, serializers, variables, define, ctx).load(text)
 
 
 def _fields(grammars: Mapping[str, CommandGrammar], serializers: Mapping[str, scalar | group | array | raw | each]) -> dict[str, list[str]]:
     if bare := sorted(command for command, kind in serializers.items() if not isinstance(kind, (scalar, group, array, raw, each))):
         raise ValueError(en.UNWRAPPED.format(commands=bare))
 
-    kinds = {command: kind for command, kind in serializers.items() if not isinstance(kind, (raw, each))}
-    fields = grammar_fields(grammars, tuple(kinds))
+    fields = grammar_fields(grammars, tuple(serializers))
 
-    for command, kind in kinds.items():
+    for command, kind in serializers.items():
         match kind:
             case scalar() if len(fields[command]) != 2:
                 raise ValueError(en.SCALAR_FIELDS.format(command=command, fields=fields[command]))

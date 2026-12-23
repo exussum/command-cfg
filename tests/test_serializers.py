@@ -90,12 +90,10 @@ def test_serializers(name, expected):
     assert _parse(name) == expected
 
 
-def test_parse_rejects_unknown_command():
-    with pytest.raises(
-        ValueError,
-        match=re.escape("commands not in grammar: ['umpire'] — add a grammar line starting with each or remove them from serializers"),
-    ):
-        load("", GRAMMAR, serializers={"umpire": array(dict)})
+@pytest.mark.parametrize("kind", [array(dict), raw(lambda rows, objects: rows), each(lambda objects, row: None)])
+def test_parse_rejects_unknown_command(kind):
+    with pytest.raises(ValueError, match=re.escape("commands not in grammar: ['umpire'] — add a grammar line starting with each")):
+        load("", GRAMMAR, serializers={"umpire": kind})
 
 
 def test_parse_coerces_scalars_to_dict_factory():
@@ -373,6 +371,21 @@ def test_raw_serializer_receives_objects_built_so_far():
         serializers={"round": group(dict), "champion": raw(lambda rows, objects: (rows[0].player, sorted(objects)))},
     )
     assert objects["champion"] == ("Alcaraz", ["round"])
+
+
+def test_ctx_reaches_serializers():
+    objects = load(
+        "round quarterfinal Alcaraz",
+        "round <name> <player>",
+        serializers={"round": raw(lambda rows, objects: (rows[0].player, objects["venue"]))},
+        ctx={"venue": "Wimbledon"},
+    )
+    assert objects == {"venue": "Wimbledon", "round": ("Alcaraz", "Wimbledon")}
+
+
+def test_ctx_rejects_serializer_name():
+    with pytest.raises(ValueError, match=re.escape("ctx and serializers both name ['round']")):
+        load("", GRAMMAR, serializers={"round": array(dict)}, ctx={"round": []})
 
 
 def test_each_runs_handler_per_line():
