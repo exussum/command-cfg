@@ -299,7 +299,7 @@ def test_parse_rejects_bare_callable():
             "serializers must be scalar/group/array/raw/each: ['setting'] are unwrapped — write scalar(Settings), not Settings"
         ),
     ):
-        load("", GRAMMAR, serializers={"setting": dict})
+        load("", GRAMMAR, serializers={"setting": dict})  # type: ignore[dict-item]
 
 
 def test_grouped_two_fields_accumulates():
@@ -428,7 +428,7 @@ def test_each_default_is_present_and_fresh_when_command_absent():
 
 def test_each_default_must_be_keyword():
     with pytest.raises(TypeError):
-        each(lambda objects, row: None, list)
+        each(lambda objects, row: None, list)  # type: ignore[call-arg, arg-type]
 
 
 def test_parse_rejects_command_with_hyphen():
